@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docStoreLoadGen Control</title>
+<style>
+:root{--bg:#f6f5f2;--panel:#fff;--ink:#1d1d1b;--muted:#6b6a66;--line:#e4e2dc;--accent:#c74634;--ok:#2e7d4f;--warn:#b7791f;--bad:#c0392b;--code:#f1efe9;--chip:#efeeea}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--panel:#1f1f1d;--ink:#ecebe7;--muted:#9b9a95;--line:#33322f;--accent:#e2604c;--ok:#4caf7a;--warn:#e0a43b;--bad:#e5604f;--code:#2a2926;--chip:#2a2926}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:16px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:2}
+header h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.2px}header h1 b{color:var(--accent)}
+.chip{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:12px;color:var(--muted);white-space:nowrap}
+.chip.ok{color:var(--ok)}.chip.warn{color:var(--warn)}.chip.bad{color:var(--bad)}.chip strong{color:var(--ink)}
+.grid{display:grid;grid-template-columns:270px minmax(0,1fr) 340px;gap:14px;padding:14px;align-items:start}
+@media (max-width:1150px){.grid{grid-template-columns:230px minmax(0,1fr)}.side{grid-column:1/-1}}
+@media (max-width:760px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+nav .sec{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:12px 0 4px}
+nav .sec:first-child{margin-top:0}
+nav a{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;color:var(--ink);text-decoration:none;cursor:pointer}
+nav a:hover{background:var(--chip)}nav a.cur{background:var(--chip);font-weight:600}
+.dot{width:14px;height:14px;border-radius:50%;background:var(--line);flex:none;font-size:10px;line-height:14px;text-align:center;color:#fff;font-weight:700}
+.dot.done{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.blocked{background:var(--line)}.dot.running{background:#3b82f6;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.pill{display:inline-block;font-size:11px;font-weight:600;border-radius:999px;padding:2px 9px;margin-left:8px;vertical-align:middle;background:var(--chip);color:var(--muted)}
+.pill.done{background:var(--ok);color:#fff}.pill.warn{background:var(--warn);color:#fff}.pill.blocked{background:var(--chip);color:var(--muted)}.pill.running{background:#3b82f6;color:#fff}
+main h2{margin:0 0 4px;font-size:19px}.say{font-size:15px;margin:8px 0 14px}
+.checks{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.check{display:flex;gap:8px;align-items:center;font-size:13px}.check .i{width:18px;text-align:center;font-weight:700}
+.check.ok .i{color:var(--ok)}.check.warn .i{color:var(--warn)}.check.bad .i{color:var(--bad)}
+pre{background:var(--code);border-radius:8px;padding:10px 12px;overflow:auto;margin:0;font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;word-break:break-word}
+.lbl{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:14px 0 4px;display:flex;justify-content:space-between;align-items:center}
+button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:7px 14px;cursor:pointer}
+button:hover{border-color:var(--muted)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button.danger{border-color:var(--bad);color:var(--bad)}button.small{padding:3px 9px;font-size:12px}button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}
+select,input{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 8px;width:80px}
+.expect{font-size:13px;color:var(--muted)}.expect b{color:var(--ink);font-weight:600}
+.console{margin-top:14px}.console pre{max-height:340px;min-height:120px}
+.logfail{color:var(--bad);font-weight:600}.logwarn{color:var(--warn)}
+.tlphases{font-size:13px;line-height:1.6}.tlphases a{color:var(--ok);font-weight:600;text-decoration:none}.tlphases a:hover{text-decoration:underline}
+#progress{margin:2px 0 8px}.pbar{display:flex;gap:3px;height:22px}.pseg{position:relative;background:var(--chip);border:1px solid var(--ok);border-radius:5px;overflow:hidden;min-width:0}.pseg.cur{outline:2px solid var(--ok)}.pfill{position:absolute;inset:0 auto 0 0;background:var(--ok);opacity:.55}.pseg span{position:relative;font-size:11px;line-height:22px;padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.pmeta{font-size:12px;color:var(--muted);margin-top:3px}
+.side h3{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:0 0 8px}
+.side .card+.card{margin-top:12px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:13px}.kv span:nth-child(odd){color:var(--muted)}
+.bar{display:flex;align-items:center;gap:8px;font-size:12px;margin:3px 0}.bar i{display:block;height:8px;border-radius:4px;background:var(--accent);min-width:2px}
+table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:3px 4px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:500}
+a.link{color:var(--accent);cursor:pointer;text-decoration:none}a.link:hover{text-decoration:underline}
+.job{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;padding:4px 0}
+.muted{color:var(--muted)}.big{font-size:22px;font-weight:650}
+.intro .hero{font-size:26px;font-weight:700;letter-spacing:-.3px;margin:4px 0 2px}
+.intro .sub{font-size:15px;color:var(--muted);margin-bottom:18px}
+.intro .flow{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.intro .node{flex:1;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-weight:600;font-size:14px;background:var(--chip);cursor:pointer;transition:border-color .12s,color .12s}
+.intro .node small{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px}
+.intro .node:hover,.intro .node:focus-visible,.intro .node.on{border-color:var(--accent);color:var(--accent);outline:none}
+.intro .nodeinfo{font-size:13px;color:var(--muted);min-height:38px;margin-bottom:18px;padding:8px 12px;border-radius:8px;background:var(--chip)}
+.intro .nodeinfo b{color:var(--ink)}
+.intro .arr{align-self:center;color:var(--muted);font-size:18px}
+.intro .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:18px}
+.intro .tile{border-left:3px solid var(--accent);background:var(--chip);border-radius:8px;padding:10px 12px}
+.intro .tile b{display:block;font-size:14px;margin-bottom:3px}.intro .tile span{font-size:13px;color:var(--muted)}
+.intro code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:12px}
+.intro .needs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.intro .lbl2{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-right:4px}
+.intro .need{border:1px solid var(--line);border-radius:999px;padding:3px 10px;font-size:12.5px}
+table.mon{table-layout:fixed}table.mon td,table.mon th{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.snap{font-size:12px;padding:2px 0;display:flex;gap:6px}.snap b{min-width:24px}.snap .auto{color:var(--muted);font-style:italic}
+select.snapsel{flex:1;min-width:0;font-size:12px;padding:3px 4px}.snaprow{display:flex;gap:4px}input.snapid{width:64px;font-size:12px;padding:3px 4px}button.small{white-space:nowrap}
+.form{display:grid;grid-template-columns:170px minmax(0,1fr);gap:8px 12px;align-items:center;margin-top:10px}
+.form label{font-size:13px;color:var(--muted)}.form input,.form textarea{width:100%;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 8px}
+.form textarea{min-height:76px;resize:vertical}.form .hint{grid-column:2;font-size:11.5px;color:var(--muted);margin-top:-4px}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>docStoreLoadGen</b> · control plane</h1>
+  <span id="conn" class="chip">connecting…</span>
+  <span id="sizechip" class="chip" title="The kit requires 4 or 8 ECPU (8 recommended), auto scaling off - or an Always Free database (no performance guarantees)">ECPU –</span>
+  <span id="aaschip" class="chip">AAS –</span>
+  <span id="bgchip" class="chip">background stopped</span>
+  <span id="scchip" class="chip">no scenario</span>
+</header>
+<div class="grid">
+  <nav class="card" id="nav"></nav>
+  <main>
+    <div class="card" id="step"></div>
+    <div class="card console"><div class="lbl"><span id="contitle">Output</span><span id="conmeta" class="muted"></span></div><div id="progress" style="display:none"></div><pre id="out">Run an action to see its output here.</pre></div>
+  </main>
+  <aside class="side">
+    <div class="card"><h3>Database (last 60 s, demo user)</h3><div id="live" class="muted">–</div></div>
+    <div class="card"><h3>Running</h3><div id="jobs" class="muted">nothing running</div></div>
+    <div class="card"><h3>SQL Monitor (latest)</h3><div id="mon" class="muted">–</div></div>
+    <div class="card"><h3>AWR snapshots</h3><div id="snaps" class="muted">–</div>
+      <div id="snapctl" style="display:none">
+        <div class="lbl"><span>New snapshot</span></div>
+        <div style="display:flex;gap:6px"><input id="snaplabel" placeholder="short description (optional)" maxlength="80" style="flex:1;width:auto;font-size:12px">
+          <button class="small" onclick="snapNow()">Snapshot now</button></div>
+        <div class="lbl"><span>AWR report between two snapshots</span></div>
+        <div style="display:grid;grid-template-columns:auto 1fr;gap:5px 8px;align-items:center;font-size:12px">
+          <span class="muted">from</span><div class="snaprow"><select id="snapfrom" class="snapsel" onchange="pickSnap(this)"></select><input id="snapfromid" class="snapid" inputmode="numeric" autocomplete="off" oninput="typedSnap(this)" title="any snap_id - overrides the selection"></div>
+          <span class="muted">to</span><div class="snaprow"><select id="snapto" class="snapsel" onchange="pickSnap(this)"></select><input id="snaptoid" class="snapid" inputmode="numeric" autocomplete="off" oninput="typedSnap(this)" title="any snap_id - overrides the selection"></div>
+          <span></span><div><button class="small" onclick="awrRange()">Create AWR report</button></div></div>
+        <div style="font-size:11px;margin-top:6px">mongosh code: <a class="link" onclick="goId('t-healthy')">snapshot</a> · <a class="link" onclick="goId('t-awr')">report</a></div>
+      </div></div>
+    <div class="card"><h3>Reports</h3><div id="reports" class="muted">none yet</div></div>
+  </aside>
+</div>
+<script>
+let STEPS=[],FLAT=[],CUR=0,STATE=null,FOLLOW=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(!r.ok)throw new Error(j.error||r.statusText);return j}
+
+async function load(){STEPS=await api('/api/steps');FLAT=STEPS.flatMap(s=>s.steps.map(x=>({...x,section:s.section})));
+  const h=location.hash.slice(1);const i=FLAT.findIndex(s=>s.id===h);CUR=i>=0?i:0;render();await poll();showStepOutput();setInterval(poll,2500)}
+
+function canRun(action){return !!STATE&&(STATE.prepared||(STATE.prepare_actions||[]).includes(action))}
+const LOCKED='complete the Prepare section first (all steps green)';
+function stepStatus(st){return STATE&&STATE.status?STATE.status[st.id]||'ready':'ready'}
+// display only: a done step with a failing warn check is shown yellow (gating keeps using stepStatus)
+function stepWarns(st){const c=(STATE&&STATE.checks)||{};return (st.warn||[]).filter(n=>c[n]&&!c[n][0])}
+function stepShown(st){const s=stepStatus(st);return s==='done'&&stepWarns(st).length?'warn':s}
+const PILL={done:'done ✓',warn:'done ✓ · with warning',running:'running…',blocked:'waiting for its preconditions',ready:'ready'};
+// a step runs only when the Prepare gate is open and its own preconditions are met (the Fix buttons next to
+// a failed precondition stay available - they run the prerequisite)
+const UNMET='its preconditions are not met yet - see Preconditions above';
+function canRunStep(st){return canRun(st.action)&&stepStatus(st)!=='blocked'}
+function whyNot(st){return canRun(st.action)?UNMET:LOCKED}
+function renderNav(){let html='';for(const s of STEPS){html+=`<div class="sec">${esc(s.section)}</div>`;
+  for(const st of s.steps){const i=FLAT.findIndex(x=>x.id===st.id);
+    html+=st.form==='intro'?`<a class="${i===CUR?'cur':''}" onclick="go(${i})"><span class="dot" style="background:transparent;color:var(--muted);font-size:13px">ⓘ</span>${esc(st.title)}</a>`:
+      `<a class="${i===CUR?'cur':''}" onclick="go(${i})" title="${stepShown(st)}"><span class="dot ${stepShown(st)}">${stepStatus(st)==='done'?'✓':''}</span>${esc(st.title)}</a>`}}
+  $('nav').innerHTML=html}
+function goId(id){const i=FLAT.findIndex(s=>s.id===id);if(i>=0)go(i)}
+function go(i){const prev=CUR;CUR=Math.max(0,Math.min(FLAT.length-1,i));location.hash=FLAT[CUR].id;render();
+  if(prev!==CUR||!FOLLOW)showStepOutput()}
+// The output frame belongs to the selected step: its latest run (live if still running), or empty.
+function showStepOutput(){const st=FLAT[CUR];const hist=(STATE&&STATE.jobs&&STATE.jobs.history)||[];
+  const j=st&&st.action?hist.find(h=>h.action===st.action):null;   // history is newest first
+  if(j){follow(j.id);return}
+  FOLLOW=null;$('contitle').textContent='Output';$('conmeta').textContent='';$('progress').style.display='none';
+  $('out').textContent=st&&st.action?'No run of this step yet in this UI session.':'The output of the selected step appears here.'}
+
+function warnChecks(st){const c=(STATE&&STATE.checks)||{},ws=stepShown(st)==='warn'?stepWarns(st):[];
+  return ws.length?`<div class="lbl"><span>Warning</span></div><div class="checks">${ws.map(n=>`<div class="check warn"><span class="i">!</span>${esc(c[n][1])}${c[n][2]?` <button class="small" onclick="run('${c[n][2]}',{})" ${canRun(c[n][2])?'':`disabled title="${LOCKED}"`}>Fix</button>`:''}</div>`).join('')}</div>`:''}
+function render(){renderNav();const st=FLAT[CUR];if(!st)return;const c=STATE?STATE.checks:{};
+  document.querySelector('.console').style.display=st.form==='intro'?'none':'';
+  if(st.form==='intro'){if(!$('intro')){$('step').innerHTML=INTRO;initIntro()}return}
+  // the settings form is never re-rendered while it is open: rebuilding it every poll stole the focus
+  // (typing into the password fields got lost) - only the status pill is refreshed
+  if(st.form==='settings'&&$('cfgform')&&$('cfgform').dataset.step===st.id){const p=document.querySelector('#step h2 .pill');
+    if(p){const ss=stepShown(st);p.className='pill '+ss;p.textContent=PILL[ss]}
+    const w=$('warnbox');if(w)w.innerHTML=warnChecks(st);return}
+  const keepForm=null;
+  const prev=$('dur');const keep=prev&&prev.dataset.step===st.id?prev.value:null;
+  const pi=$('intensity');const keepInt=pi&&pi.dataset.step===st.id?pi.value:null;const focused=prev&&document.activeElement===prev;
+  let checks='';for(const n of st.checks){const v=c[n];if(!v){checks+=`<div class="check"><span class="i">…</span>${esc(n)}</div>`;continue}
+    checks+=`<div class="check ${v[0]?'ok':'bad'}"><span class="i">${v[0]?'✓':'✗'}</span>${esc(v[1])}${!v[0]&&v[2]?` <button class="small" onclick="run('${v[2]}',{})" ${canRun(v[2])?'':`disabled title="${LOCKED}"`}>Fix</button>`:''}${!v[0]&&!v[2]&&n.endsWith('_stopped')?` <button class="small" onclick="stopSlot('${n.startsWith('bg')?'background':'scenario'}')">Stop it</button>`:''}</div>`}
+  const hasDur=st.params&&st.params.duration!==undefined;
+  $('step').innerHTML=`<div class="muted" style="font-size:12px">${esc(st.section)} · step ${CUR+1} of ${FLAT.length}</div>
+   <h2>${esc(st.title)}<span class="pill ${stepShown(st)}">${PILL[stepShown(st)]}</span></h2><div class="say">${esc(st.say)}</div>
+   ${st.checks.length?`<div class="lbl"><span>Preconditions</span></div><div class="checks">${checks}</div>`:''}
+   ${st.verify&&st.verify.length?`<div class="lbl"><span>Done when (checked against the database)</span></div><div class="checks">${st.verify.map(n=>{const v=c[n];return v?`<div class="check ${v[0]?'ok':''}"><span class="i">${v[0]?'✓':'○'}</span>${esc(v[1])}</div>`:''}).join('')}</div>`:''}
+   <div id="warnbox">${warnChecks(st)}</div>
+   ${st.form==='settings'?`<div id="cfgbox"></div>`:''}
+   ${st.mongosh?`<div class="lbl"><span>Type in mongosh</span><button class="small" onclick="copy(${CUR})">Copy</button></div><pre>${esc(st.mongosh)}</pre>`:''}
+   ${st.expect?`<div class="lbl"><span>Expect</span></div><div class="expect"><b>${esc(st.expect)}</b></div>`:''}
+   <div class="row">
+     ${st.action?`${hasDur?`<label class="muted">duration <input id="dur" data-step="${st.id}" value="${esc(keep??st.params.duration)}"></label>`:''}
+       ${st.params&&st.params.intensity!==undefined?`<label class="muted">intensity <select id="intensity" data-step="${st.id}">${['normal','low','high'].map(v=>`<option ${v===(keepInt??st.params.intensity)?'selected':''}>${v}</option>`).join('')}</select></label>`:''}
+       ${st.form==='settings'?`<button class="primary" onclick="saveSettings(true)">Save and test</button><button onclick="saveSettings(false)">Save only</button><button onclick="runStep()">Test again</button>`:
+       `<button class="${st.danger?'danger':'primary'}" onclick="runStep()" ${canRunStep(st)?'':`disabled title="${whyNot(st)}"`}>${st.mongosh?'Run it here':'Run'}</button>${canRunStep(st)?'':`<span class="muted" style="font-size:12px">${whyNot(st)}</span>`}`}`:''}
+     <button onclick="go(CUR-1)" ${CUR===0?'disabled':''}>← Back</button>
+     <button onclick="go(CUR+1)" ${CUR===FLAT.length-1?'disabled':''}>Next →</button>
+   </div>
+   ${st.cli?`<div class="lbl"><span>Plan B (terminal)</span></div><pre>${esc(st.cli)}</pre>`:''}
+   ${tlKey(st.id)?`<div class="lbl"><span>Backup reports in this ${st.id==='t-baseline'?'step':'scenario'}'s folder</span></div><div id="tlrep">${TLR[st.id]?TLR[st.id].html:'<span class="muted">…</span>'}</div>`:''}`;
+  if(tlKey(st.id))loadTimelineReports(st.id);
+  if(focused){const d=$('dur');d.focus();d.setSelectionRange(d.value.length,d.value.length)}
+  if(st.form==='settings'){if(keepForm)$('cfgbox').replaceWith(keepForm);else loadSettings(st.id)}}
+
+// Self-running steps: whatever is in that scenario's folder (the timelines write their AWR reports there)
+const TLR={};
+function tlKey(sid){return sid==='t-baseline'?'healthy':sid.startsWith('x-')?sid.slice(2):null}
+async function loadTimelineReports(sid){const c=TLR[sid];if(c&&Date.now()-c.at<15000)return;
+  TLR[sid]={at:Date.now(),html:c?c.html:'<span class="muted">…</span>'};
+  if(sid==='x-all'){try{const parts=await Promise.all(['A','B','C','D'].map(k=>api('/api/timeline-reports?scenario='+k)));
+      const html=parts.map((j,i)=>`<div class="tlphases"><b>Scenario ${'ABCD'[i]}</b> <span class="muted">(${j.files.length} file${j.files.length===1?'':'s'})</span><br>${j.files.map(f=>`<a href="${f.url}" target="_blank">${esc(f.name)}</a>`).join('<br>')}</div>`).join('<div style="height:6px"></div>')
+        +`<div class="muted" style="font-size:12px;margin-top:6px">folders: reports/timelines/scenario-A … scenario-D - yours to manage; reset does not touch them</div>`;
+      TLR[sid]={at:Date.now(),html};const el=$('tlrep');if(el&&FLAT[CUR].id===sid)el.innerHTML=html}catch(e){}return}
+  try{const j=await api('/api/timeline-reports?scenario='+tlKey(sid));
+    const html=(j.files.length?`<div class="tlphases">${j.files.map(f=>`<a href="${f.url}" target="_blank">${esc(f.name)}</a>`).join('<br>')}</div>`
+      :'<span class="muted">empty - every run of this timeline adds its AWR reports here</span>')
+      +`<div class="muted" style="font-size:12px;margin-top:6px">folder: ${esc(j.dir)} - yours to manage; reset does not touch it</div>`;
+    TLR[sid]={at:Date.now(),html};const el=$('tlrep');if(el&&FLAT[CUR].id===sid)el.innerHTML=html}catch(e){}}
+
+const INTRO=`<div id="intro" class="intro">
+  <div class="hero">MongoDB workload in, Oracle monitoring out.</div>
+  <div class="sub">See what a MongoDB app does inside Oracle Autonomous AI Database.</div>
+  <div class="flow" onmouseleave="nodeInfo()">
+    <div class="node" data-k="app">MongoDB app<small>pymongo · mongosh</small></div><div class="arr">→</div>
+    <div class="node" data-k="api">MongoDB API<small>on Autonomous</small></div><div class="arr">→</div>
+    <div class="node" data-k="db">Oracle 26ai<small>JSON collections</small></div><div class="arr">→</div>
+    <div class="node" data-k="ph">Performance Hub<small>ASH · SQL Monitor · AWR</small></div>
+  </div>
+  <div class="nodeinfo" id="nodeinfo" aria-live="polite"></div>
+  <div class="tiles">
+    <div class="tile"><b>1 · Bottom-up</b><span>One <code>find()</code>: plan, SQL Monitor, index, hints, parallel.</span></div>
+    <div class="tile"><b>2 · Top-down</b><span>Healthy load, then 4 problems: cheap vs. expensive, missing index, hot rows, saturation.</span></div>
+    <div class="tile"><b>3 · Self-running</b><span>Each problem unattended, with an AWR report per phase.</span></div>
+  </div>
+  <div class="needs"><span class="lbl2">You need</span>
+    <span class="need">Autonomous 26ai</span><span class="need">4 or 8 ECPU, or Always Free</span><span class="need">auto scaling off</span>
+    <span class="need">MongoDB API on</span><span class="need">ADMIN password</span><span class="need">idle database</span>
+    <span class="need">Podman ≥ 4 CPUs</span></div>
+  <div class="row" style="margin-top:18px"><button class="primary" onclick="goId('c-config')">Start: database connection →</button>
+    <span class="muted" style="font-size:12.5px">Steps run top to bottom · presenter script: RUNBOOK.md</span></div>
+  <div class="muted" style="font-size:11.5px;margin-top:14px">Not affiliated with, sponsored or endorsed by MongoDB, Inc. MongoDB is a trademark of MongoDB, Inc. Not supported by Oracle World Wide Technical Support. Copyright &copy; 2026 Oracle and/or its affiliates; licensed under the UPL 1.0.</div>
+</div>`;
+const NODES={
+  app:'<b>MongoDB app</b> - the kit\'s load generator (Python + pymongo) and mongosh, running in the Podman container. Every workload operation goes over the MongoDB wire protocol (TLS, port 27017); SQL as ADMIN is used only for setup and teardown, the checks, cleanup of orphaned transactions and this UI\'s monitoring. Needs about one client CPU per 2,000 ops/s.',
+  api:'<b>MongoDB API</b> - Oracle Database API for MongoDB, built into Autonomous AI Database. It accepts MongoDB commands (find, aggregate, insert, update, createIndex) and runs them as SQL on JSON. Enable it under Tool configuration; the kit connects to its public URL.',
+  db:'<b>Oracle 26ai</b> - each MongoDB collection is a JSON collection table in the demo user\'s schema (<code>orders</code>, <code>orders_demo</code>). Plans, indexes, row locks and CPU are ordinary Oracle, so the database\'s own tools see all of it.',
+  ph:'<b>Performance Hub</b> - in the OCI Console for the database: ASH Analytics (active sessions over time, by wait class and SQL_ID), SQL Monitoring (live plan and timings of long statements) and AWR. The kit also saves SQL Monitor and AWR reports to <code>reports/</code>.'};
+const NODEHINT='Hover over or click a box for details.';
+let NODEPIN=null;
+// hover/focus previews a box; click (or Enter/Space) pins it until clicked again
+function nodeInfo(k){k=k||NODEPIN;const el=$('nodeinfo');if(!el)return;
+  el.innerHTML=k?NODES[k]:NODEHINT;
+  document.querySelectorAll('.intro .node').forEach(n=>{n.classList.toggle('on',n.dataset.k===k);n.setAttribute('aria-pressed',n.dataset.k===NODEPIN)})}
+function initIntro(){NODEPIN=null;
+  document.querySelectorAll('.intro .node').forEach(n=>{const k=n.dataset.k;
+    n.tabIndex=0;n.setAttribute('role','button');
+    n.onmouseenter=n.onfocus=()=>nodeInfo(k);n.onblur=()=>nodeInfo();
+    n.onclick=()=>{NODEPIN=NODEPIN===k?null:k;nodeInfo(k)};
+    n.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();n.onclick()}}});
+  nodeInfo()}
+const FIELDS=[['MLG_MONGO_HOST','MongoDB API public URL','input','ADB console → Tool configuration → MongoDB API → public access URL. Paste it as shown (mongodb://[user:password@]…); the kit keeps only the host.'],
+  ['MLG_ORACLE_DSN','TLS connect string','textarea','ADB console → Database connection → TLS → the _tp service. Needs mTLS "not required".'],
+  ['MLG_ADMIN_PASSWORD','ADMIN password','password','Used for setup and teardown, the connection test and checks, cleanup of the demo user\'s orphaned transactions and the UI\'s monitoring queries - never for the workload.'],
+  ['MLG_APP_USER','Demo user','input','Created by Set up the demo schema. Mongo database name = lower case of it.'],
+  ['MLG_APP_PASSWORD','Demo user password (optional)','password','Leave empty and a strong password is generated and kept in .env; the kit and ./mlg.sh mongosh use it automatically.']];
+async function loadSettings(stepId){const box=$('cfgbox');if(!box)return;let s;try{s=await api('/api/settings')}catch(e){box.textContent=e.message;return}
+  if(!$('cfgbox'))return;
+  const f=document.createElement('div');f.id='cfgform';f.dataset.step=stepId;
+  f.innerHTML=`<div class="form">${FIELDS.map(([k,l,t,h])=>{const sec=t==='password';const v=sec?'':esc(s.values[k]||'');
+     const ph=sec?(s.secrets_set[k]?'stored - leave empty to keep':(k==='MLG_APP_PASSWORD'?'optional - generated if empty':'not set')):'';
+     const ctl=t==='textarea'?`<textarea id="f_${k}" spellcheck="false">${v}</textarea>`:`<input id="f_${k}" type="${sec?'password':'text'}" value="${v}" placeholder="${ph}" spellcheck="false" autocomplete="${sec?'new-password':'off'}">`;
+     return `<label for="f_${k}">${l}</label>${ctl}<div class="hint">${h}</div>`}).join('')}</div>
+   <div class="muted" style="font-size:12px;margin-top:10px">stored in ${esc(s.file)}${s.writable?'':' - <b style="color:var(--bad)">not writable from the UI; start it with ./mlg.sh ui</b>'}${s.missing.length?` · missing: ${esc(s.missing.join(', '))}`:''}</div>`;
+  $('cfgbox').replaceWith(f)}
+async function saveSettings(test){const body={};for(const [k] of FIELDS)body[k]=$('f_'+k).value;
+  try{await api('/api/settings',body)}catch(e){alert(e.message);return}
+  const f=$('cfgform');if(f)f.remove();render();if(test)run('conntest',{})}
+
+function copy(i){navigator.clipboard.writeText(FLAT[i].mongosh)}
+async function runStep(){const st=FLAT[CUR];if(!canRunStep(st)){alert(whyNot(st)[0].toUpperCase()+whyNot(st).slice(1)+'.');return}if(st.danger&&!confirm(`${st.title}: are you sure?`))return;
+  const p={...st.params};const d=$('dur');if(d)p.duration=d.value;const it=$('intensity');if(it)p.intensity=it.value;await run(st.action,p,st.id)}
+async function run(action,params,step,quiet){if(!canRun(action)){alert(LOCKED[0].toUpperCase()+LOCKED.slice(1)+'.');return}
+  try{const j=await api('/api/run',{action,params,step});if(quiet)notice(j.id,quiet);else follow(j.id)}catch(e){alert(quiet?`${quiet} failed: ${e.message}`:e.message)}}
+// Side-panel actions (SQL Monitor report, snapshot, AWR report) never take over the output frame - the
+// running step's output stays where it is. Their reports appear in the Reports panel; only a failure is shown.
+async function notice(id,label){
+  for(let i=0;i<600;i++){let j;try{j=await api('/api/jobs/'+id)}catch(e){await new Promise(r=>setTimeout(r,1000));continue}
+    if(!j.running){if(j.rc!==0){const log=j.log||[],last=[...log].reverse().find(l=>l.trim())||'';
+        alert(`${label} failed: ${(log.find(l=>/ERROR|Error|error/.test(l))||last).trim().slice(0,200)}`)}
+      return}
+    await new Promise(r=>setTimeout(r,1000))}}
+async function stopSlot(slot){await api('/api/stop',{slot})}
+function follow(id){FOLLOW=id;tick(id)}
+// FAIL lines red, WARN lines yellow (doctor, check, conntest, setup; summaries with a count > 0)
+function paintLog(lines){let prev='';return lines.map(l=>{const e=esc(l);
+  let c=/\[FAIL\s*\]|^\s*FAIL\b|^ERROR\b|\b[1-9]\d* FAIL\b/.test(l)?'fail':/\[WARN\s*\]|^\s*WARN\b|\b[1-9]\d* WARN\b/.test(l)?'warn':'';
+  if(!c&&prev==='fail'&&/^\s{4,}\S/.test(l))c='fail';prev=c;return c?`<span class="log${c}">${e}</span>`:e}).join('\n')}
+// Self-running timelines print "[timeline] plan [[name,s],...]" and "[timeline] phase i/n name @epoch":
+// a bar with one segment per phase, the current one filling by time (estimates capped at 95 %).
+function renderProgress(j){const box=$('progress');const log=j.log||[];
+  // 'timeline all' prints one plan per scenario: the bar shows the current (last) one, plus 'scenario n of 4'
+  const pi=log.map((l,i)=>l.startsWith('[timeline] plan ')?i:-1).filter(i=>i>=0).pop();if(pi===undefined){box.style.display='none';return}
+  let plan;try{plan=JSON.parse(log[pi].slice(16))}catch(e){box.style.display='none';return}
+  const runs=log.filter(l=>l.startsWith('[timeline] run ')),run=runs.length?runs[runs.length-1].slice(15):'';const cur_log=log.slice(pi);
+  const ph=cur_log.filter(l=>l.startsWith('[timeline] phase ')).map(l=>{const m=l.match(/phase (\d+)\/\d+ .* @(\d+)/);return m?{i:+m[1]-1,t:+m[2]}:null}).filter(Boolean);
+  const done=cur_log.some(l=>l.startsWith('[timeline] done')),intr=cur_log.some(l=>l.startsWith('[timeline] interrupted'));
+  const now=j.running?j.now:(j.ended||j.now),cur=ph.length?ph[ph.length-1]:null,total=plan.reduce((a,p)=>a+p[1],0)||1;
+  const fr=plan.map((p,i)=>done?1:!cur||i>cur.i?0:i<cur.i?1:Math.min(.95,(now-cur.t)/Math.max(1,p[1])));
+  const el=ph.length?now-ph[0].t:0,left=plan.reduce((a,p,i)=>a+p[1]*(1-fr[i]),0);
+  const mm=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+  box.style.display='';
+  box.innerHTML=`<div class="pbar">${plan.map((p,i)=>`<div class="pseg${cur&&i===cur.i&&!done?' cur':''}" style="flex:${Math.max(p[1],total*.04)}" title="${esc(p[0])}: ${mm(p[1])}"><div class="pfill" style="width:${(fr[i]*100).toFixed(1)}%"></div><span>${esc(p[0])}</span></div>`).join('')}</div>
+   <div class="pmeta">${run?`<b>${esc(run)}</b> · `:''}${done?'done':intr?'interrupted - final snapshot and reports':!j.running?'stopped':cur?`${esc(plan[cur.i][0])} · phase ${cur.i+1} of ${plan.length}`:'starting'} · elapsed ${mm(el)}${j.running&&!done?` · ~${mm(left)} left`:''}</div>`}
+async function tick(id){if(!FOLLOW||id!==FOLLOW)return;try{const j=await api('/api/jobs/'+id);if(id!==FOLLOW)return;$('contitle').textContent=j.title;
+  $('conmeta').textContent=j.running?'running…':`finished, exit ${j.rc}`;const out=$('out');const atEnd=out.scrollTop+out.clientHeight>=out.scrollHeight-20;
+  renderProgress(j);const shown=(j.log||[]).filter(l=>!l.startsWith('[timeline] '));out.innerHTML=shown.length?paintLog(shown):'(no output yet)';if(atEnd)out.scrollTop=out.scrollHeight;if(j.running)setTimeout(()=>tick(id),1000)}catch(e){}}
+
+async function poll(){try{STATE=await api('/api/state')}catch(e){$('conn').className='chip bad';$('conn').textContent='UI server unreachable';return}
+  const db=STATE.db,slots=STATE.jobs.slots||{};
+  $('conn').className='chip '+(db.ok?'ok':'bad');$('conn').innerHTML=db.ok?`database <strong>connected</strong> · ${db.rtt_ms} ms`:`database: ${esc((db.error||'').slice(0,80))}`;
+  $('aaschip').innerHTML=`AAS <strong>${db.ok?db.aas:'–'}</strong>`;
+  const cpu=db.cpu_count,ec=cpu?cpu*2:null;
+  if(db.free&&cpu){$('sizechip').className='chip warn';$('sizechip').title='Always Free database does not guarantee performance or resources (the kit uses its own workload profile: lower rates, at most ~30 workers for the 30-session limit)';
+    $('sizechip').innerHTML=`<strong>Always Free</strong> · cpu_count ${cpu} · no guarantees`}
+  else{$('sizechip').className='chip '+(ec?([4,8].includes(ec)?'ok':'bad'):'');
+  $('sizechip').innerHTML=ec?`<strong>${ec} ECPU</strong> · ${[4,8].includes(ec)?'supported':'needs 4, 8 or Always Free'}`:'ECPU –'}
+  const bg=slots.background,sc=slots.scenario;
+  $('bgchip').innerHTML=bg&&bg.running?`background <strong>running</strong> ${esc(lastRate(bg))}`:'background stopped';
+  $('scchip').innerHTML=sc&&sc.running?`<strong>${esc(sc.title)}</strong> running`:'no scenario';
+  // side panels stay empty until the connection is tested in this UI session; SQL Monitor, AWR and
+  // Reports show only what happened since then (the server filters; a wrap-up reset starts them over)
+  const working=STATE.status&&STATE.status['c-config']==='done';
+  if(!working){const w='<span class="muted">– starts after the connection test (step 0)</span>';
+    $('live').innerHTML=w;$('mon').innerHTML=w;$('snaps').innerHTML=w;$('snapctl').style.display='none'}
+  if(working&&db.ok){const wc=db.wait_classes||[],mx=Math.max(1,...wc.map(w=>w.SAMPLES));
+    $('live').innerHTML=`<div class="big">${db.aas} <span class="muted" style="font-size:13px;font-weight:400">avg active sessions</span></div>`+
+      wc.map(w=>`<div class="bar"><span style="width:110px">${esc(w.WAIT_CLASS)}</span><i style="width:${Math.round(150*w.SAMPLES/mx)}px"></i>${w.SAMPLES}</div>`).join('')+
+      ((db.events||[]).length?`<div class="lbl"><span>Top events</span></div>`+db.events.map(e=>`<div style="font-size:12px">${esc(e.EVENT)} · ${e.SAMPLES}</div>`).join(''):'<div class="muted">idle</div>');
+    renderMon(db.sql_monitor||[]);
+    renderSnaps(db.snapshots||[])}
+  const run_=Object.values(slots).filter(j=>j.running);
+  $('jobs').innerHTML=run_.length?run_.map(j=>`<div class="job"><a class="link" onclick="follow('${j.id}')">${esc(j.title)}</a><button class="small" onclick="stopSlot('${j.slot}')">Stop</button></div>`).join(''):'nothing running';
+  $('reports').innerHTML=`<div class="muted" style="font-size:11px;margin-bottom:6px">saved in ${esc(STATE.reports_dir||'')}</div>`+(!working?'– starts after the connection test (step 0)':STATE.reports.length?STATE.reports.slice(0,12).map(r=>r.name.startsWith('sqlmon-')?
+      `<div style="font-size:12px"><a class="link" href="/reports/${encodeURIComponent(r.name)}" download>${esc(r.name)}</a> <span class="muted" title="Oracle's interactive viewer only works from a local file (or oracle.com): download, then open the file">⤓ download, then open</span></div>`:
+      `<div style="font-size:12px"><a class="link" href="/reports/${encodeURIComponent(r.name)}" target="_blank">${esc(r.name)}</a></div>`).join(''):'none since this session started');
+  render()}
+function renderMon(rows){
+  $('mon').innerHTML=rows.length?`<table class="mon"><colgroup><col style="width:35%"><col style="width:22%"><col style="width:13%"><col style="width:20%"><col style="width:10%"></colgroup>
+    <tr><th>SQL_ID</th><th>start</th><th>ms</th><th>svc</th><th>PX</th></tr>`+rows.map(m=>
+    `<tr><td title="${esc(m.SQL_TEXT)}"><a class="link" onclick="run('sqlmon',{sql_id:'${m.SQL_ID}',exec_id:${m.SQL_EXEC_ID},started:'${m.STARTED_FULL}'},null,'SQL Monitor report ${m.SQL_ID}')">${m.SQL_ID}</a></td>
+      <td>${m.STARTED}</td><td>${m.ELAPSED_MS}</td><td>${esc(m.SERVICE||'')}</td><td>${m.PX||''}</td></tr>`).join('')+
+    `</table><div class="muted" style="font-size:11px;margin-top:4px">hover a SQL_ID for its statement · click to save its active report (Reports: download, then open)</div>`:'none since this session started'}
+function renderSnaps(sn){
+  for(const b of document.querySelectorAll('#snapctl button')){b.disabled=!canRun('snapshot');b.title=b.disabled?LOCKED:''}
+  $('snaps').innerHTML=sn.length?[...sn].reverse().map(x=>`<div class="snap"><b>${x.SNAP_ID}</b><span class="muted">${x.END_TIME}</span><span class="${x.AUTO?'auto':''}">${esc(x.LABEL)}</span></div>`).join('')+
+    '<div class="muted" style="font-size:11px;margin-top:2px">times in UTC · since this session started</div>':'<div class="muted">none since this session started</div>';
+  $('snapctl').style.display='';
+  // from / to: pick one of this session's snapshots - or type any snap_id into the box next to it (also
+  // older snapshots). Picking fills the box; a typed or picked value is never overwritten by the polling.
+  const key=sn.map(x=>x.SNAP_ID+x.LABEL).join(',');
+  for(const [id,def] of [['snapfrom',1],['snapto',0]]){const el=$(id),box=$(id+'id');
+    if(el.dataset.key!==key){const keep=el.value;el.dataset.key=key;
+      el.innerHTML='<option value="">- session snapshots -</option>'+[...sn].reverse().map(x=>`<option value="${x.SNAP_ID}">${x.SNAP_ID} · ${esc(x.END_TIME.slice(0,5))} · ${esc(x.LABEL.slice(0,40))}</option>`).join('');
+      el.value=sn.some(x=>String(x.SNAP_ID)===keep)?keep:''}
+    if(document.activeElement===box||box.dataset.user)continue;
+    const v=sn[def]?String(sn[def].SNAP_ID):'';box.value=v;el.value=v}}
+function typedSnap(box){box.dataset.user=1;const el=$(box.id.slice(0,-2));
+  el.value=[...el.options].some(o=>o.value===box.value.trim())?box.value.trim():''}
+function pickSnap(el){const box=$(el.id+'id');if(el.value){box.value=el.value;box.dataset.user=1}}
+async function snapNow(){const l=$('snaplabel').value.trim();await run('snapshot',{label:l||'manual (UI)'},null,'AWR snapshot');$('snaplabel').value=''}
+async function awrRange(){const b=parseInt($('snapfromid').value,10),e=parseInt($('snaptoid').value,10);
+  if(!(b>0)||!(e>0)||b===e){alert('Enter two different snapshot ids (snap_id).');return}await run('awr_last',{begin:Math.min(b,e),end:Math.max(b,e)},null,`AWR report ${Math.min(b,e)}-${Math.max(b,e)}`)}
+function lastRate(j){const l=[...(j.tail||[])].reverse().find(x=>x.includes('ops/s'));const m=l&&l.match(/([\d.]+) ops\/s/);return m?`· ${Math.round(+m[1])} ops/s`:''}
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowRight')go(CUR+1);if(e.key==='ArrowLeft')go(CUR-1)});
+load();
+</script>
+</body>
+</html>
