@@ -1,0 +1,44 @@
+# Builds the image and runs the checks that need no database.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ENGINE: docker
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck mlg.sh start-ui.command
+      - name: Build the image (fresh clone, as a user would)
+        run: ./mlg.sh build
+      - name: Command help inside the image
+        run: |
+          ./mlg.sh --help >/dev/null
+          for c in setup teardown doctor seed prepare check run inject fix timeline baseline scenarios demo \
+                   snapshot awr sqlmon ui conntest cleanup reset uri; do
+            ./mlg.sh "$c" --help >/dev/null || { echo "::error::$c --help failed"; exit 1; }
+          done
+      - name: RUNBOOK.md matches the UI steps
+        run: docker run --rm --pull=never -v "$PWD:/src:ro" -w /src --entrypoint python localhost/docstoreloadgen:latest tools/check_runbook.py
+      - name: Linux - the container writes reports/ as the host user
+        run: |
+          cp .env.example .env
+          printf 'touch /kit/reports/ci-write-test; mongosh --version; exit\n' \
+            | timeout 120 script -qec "./mlg.sh shell" /dev/null
+          test "$(stat -c %u reports/ci-write-test)" = "$(id -u)"
+      - name: Linux - the UI writes .env as the host user
+        run: |
+          MLG_UI_PORT=18080 ./mlg.sh ui > ui.log 2>&1 &
+          for i in $(seq 30); do curl -sf http://127.0.0.1:18080/api/settings >/dev/null && break; sleep 1; done
+          curl -sf -X POST -H 'Content-Type: application/json' \
+            -d '{"MLG_MONGO_HOST":"ci-test.example.com","MLG_ORACLE_DSN":"ci","MLG_ADMIN_PASSWORD":"ci"}' \
+            http://127.0.0.1:18080/api/settings >/dev/null
+          grep -q '^MLG_MONGO_HOST=ci-test.example.com$' .env
+          test "$(stat -c %u .env)" = "$(id -u)"
+          docker rm -f $(docker ps -q --filter ancestor=localhost/docstoreloadgen:latest) >/dev/null

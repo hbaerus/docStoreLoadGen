@@ -73,9 +73,22 @@ case "${1:-} ${2:-}" in
   "build -h"|"build --help")     echo "./mlg.sh build     build the client image $IMG with $ENGINE - after every git pull"; exit 0 ;;
 esac
 
+# Developed and tested on macOS; Linux should work. No other OS is supported yet.
+OS=$(uname -s)
+case "$OS" in
+  Darwin|Linux) ;;
+  MINGW*|MSYS*|CYGWIN*)
+    echo "ERROR: Windows is not supported yet (this shell reports $OS: Git Bash, MSYS2 or Cygwin)." >&2
+    echo "       The kit was developed and tested on macOS and should work on Linux." >&2
+    exit 1 ;;
+  *)
+    echo "ERROR: $OS is not supported. The kit was developed and tested on macOS and should work on Linux." >&2
+    exit 1 ;;
+esac
+
 case "$PWD" in
   "$HOME/Documents"*|"$HOME/Desktop"*|"$HOME/Downloads"*)
-    if [ "$(uname -s)" = "Darwin" ] && [ "${ENGINE}" = "podman" ]; then
+    if [ "$OS" = "Darwin" ] && [ "${ENGINE}" = "podman" ]; then
       echo "ERROR: $PWD is inside a macOS-protected folder (~/Documents, ~/Desktop, ~/Downloads)." >&2
       echo "       The Podman VM cannot read it (statfs/faccessat: operation not permitted)." >&2
       echo "       Clone the kit to a folder outside these three and run it from there." >&2
@@ -86,11 +99,19 @@ esac
 image_exists() { "$ENGINE" image exists "$IMG" 2>/dev/null || "$ENGINE" image inspect "$IMG" >/dev/null 2>&1; }
 
 # The engine must answer before anything else. With Podman on macOS/Windows that needs a running
-# Podman machine: start it if there is one, otherwise say how to create it.
+# Podman machine: start it if there is one, otherwise say how to create it. Linux runs containers natively.
 ensure_engine() {
-  command -v "$ENGINE" >/dev/null || { echo "$ENGINE not found - install it first (macOS: brew install $ENGINE)" >&2; exit 1; }
+  if ! command -v "$ENGINE" >/dev/null; then
+    if [ "$OS" = "Linux" ]; then echo "$ENGINE not found - install it first (e.g. sudo dnf install $ENGINE, or sudo apt install $ENGINE)" >&2
+    else echo "$ENGINE not found - install it first (macOS: brew install $ENGINE)" >&2; fi
+    exit 1
+  fi
   "$ENGINE" info >/dev/null 2>&1 && return 0
+  if [ "$ENGINE" = "docker" ] && [ "$OS" = "Linux" ]; then
+    echo "docker is installed but not reachable - start it (sudo systemctl start docker) and make sure your user may use it (docker group or rootless Docker; docker info)" >&2; exit 1
+  fi
   if [ "$ENGINE" != "podman" ]; then echo "$ENGINE is installed but not reachable - start it first ($ENGINE info)" >&2; exit 1; fi
+  if [ "$OS" = "Linux" ]; then echo "podman is installed but not working - see: podman info" >&2; exit 1; fi
   if [ -z "$(podman machine list --quiet 2>/dev/null)" ]; then
     echo "Podman is not reachable and there is no Podman machine. Create and start one (at least 4 CPUs):" >&2
     echo "  podman machine init --cpus 4 --memory 8192 && podman machine start" >&2
@@ -123,10 +144,25 @@ image_exists || { echo "Image $IMG not found - run: $0 build" >&2; exit 1; }
 mkdir -p reports
 # pass the host time zone so "local" times in the output match your clock
 HOST_TZ=${TZ:-$(readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##')}
-RUN=("$ENGINE" run --rm --pull=never --env-file .env -e "TZ=${HOST_TZ:-UTC}" -e "MLG_HOST_REPORTS=$PWD/reports" -v "$PWD/reports:/kit/reports:Z")
+if [ -z "$HOST_TZ" ] && command -v timedatectl >/dev/null; then HOST_TZ=$(timedatectl show -p Timezone --value 2>/dev/null || true); fi
+# Linux: the container writes reports/ and .env, so it has to run as you. On macOS the Podman machine
+# maps file ownership itself. Rootless Podman: keep-id maps your uid into the container; rootful Docker:
+# --user alone; rootless Docker: container root already is you. HOME=/tmp: an arbitrary uid has no home (mongosh).
+HOST_USER=()
+if [ "$OS" = "Linux" ]; then
+  HOST_USER=(--user "$(id -u):$(id -g)" -e HOME=/tmp)
+  if [ "$ENGINE" = "podman" ]; then
+    [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = "true" ] && HOST_USER+=(--userns=keep-id)
+  elif "$ENGINE" info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q rootless; then
+    HOST_USER=(--user 0:0 -e HOME=/tmp)
+  fi
+fi
+RUN=("$ENGINE" run --rm --pull=never --env-file .env -e "TZ=${HOST_TZ:-UTC}" -e "MLG_HOST_REPORTS=$PWD/reports" -v "$PWD/reports:/kit/reports:Z"
+     ${HOST_USER[@]+"${HOST_USER[@]}"})
 # Only interactive commands get stdin; batch commands get a TTY for live output (if any),
 # so lines pasted while they run stay in your shell instead of disappearing into the container.
 TTY=(); [ -t 1 ] && TTY=(-t)   # ${TTY[@]+...} below: bash 3.2 (macOS) treats an empty array as unset under set -u
+# shellcheck disable=SC2016  # mongosh: $(...) must expand inside the container, not here
 case "$1" in
   ui)      PORT=${MLG_UI_PORT:-8080}
            echo "Control plane: http://127.0.0.1:$PORT  (Ctrl-C to stop)"

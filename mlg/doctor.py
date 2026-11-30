@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from pymongo.errors import PyMongoError
 
-from . import color, conn
+from . import color, conn, workload
 from .config import Config
 
 COLL = "mlg_doctor"
@@ -106,8 +106,10 @@ def run(cfg: Config) -> int:
             samples.append((time.perf_counter() - t) * 1000)
         med = statistics.median(samples)
         r.facts["rtt_ms"] = med
-        if med > 50:
-            raise RuntimeError(f"median RTT {med:.1f} ms - workload will be network-bound")
+        if med > workload.CALIBRATED_LATENCY_MS:
+            raise RuntimeError(f"median RTT {med:.1f} ms - the kit was measured at ~10 ms: the background stays below "
+                               "its target and the scenarios are weaker than in RUNBOOK.md. Use a database in a region "
+                               "close to this client")
         return f"median {med:.1f} ms, p90 {sorted(samples)[17]:.1f} ms"
     r.run("Round-trip latency (ping x20)", rtt, warn_only=True)
 

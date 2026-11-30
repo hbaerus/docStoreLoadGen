@@ -68,7 +68,7 @@ Runs accumulate; delete old ones yourself. See section 7 for the rest of the fal
    (supported, no performance guarantees). The UI header shows the size (ECPU chip; Always Free in yellow);
    the connection test and the pre-flight check fail on any other size. Auto scaling cannot be
    seen from inside the database - check it in the OCI Console.
-3. Client: `podman machine inspect` → at least 4 CPUs (the load generator needs one CPU per ~2,000 ops/s).
+3. Client: at least 4 CPUs (the load generator needs one CPU per ~2,000 ops/s) - macOS: `podman machine inspect`; Linux: `nproc`.
 4. `git pull && ./mlg.sh build` if the kit changed since the last build.
 5. Start the UI and run section 1 below.
 6. Right after **p-seed**, before the audience arrives: **t-baseline** (a fresh healthy baseline AWR report for
@@ -487,7 +487,8 @@ Drops the demo user with all data. Only when you are done with the database; aft
 | `faccessat ... operation not permitted` | Kit inside `~/Documents`, `~/Desktop` or `~/Downloads` (macOS protected folders) | Clone the kit to a folder outside these three |
 | `Image ... not found` | Image not built | `./mlg.sh build` |
 | Performance Hub band flat or empty | Background not running or just started | Check the jobs panel / t-bg; wait 2-3 min; time range = last hour |
-| Background stays below target ops/s | Client CPU-bound | Give the Podman machine ≥4 CPUs, or choose intensity low |
+| Background stays below target ops/s (UI: yellow `below target` chip) | `WARN` line (UI: Running panel) names the cause: failed operations, a busy database, latency (database far away) or client CPU | Latency: use a database in a region close to the client; CPU: give the Podman machine ≥4 CPUs (macOS), use a host with ≥4 CPUs (Linux), or choose intensity low |
+| Linux: `Permission denied` on `/kit/reports` or `/kit/.env` | Container user is not your user - container started by hand, or an `mlg.sh` from before Linux support | Start it through `./mlg.sh` (it adds `--user`, and `--userns=keep-id` for rootless Podman); `git pull` |
 | No SQL Monitor row after b-monitor | Published with a delay; or the hint did not reach the query | Refresh; check the snippet contains `"$native": "MONITOR"` |
 | b-parallel runs serially | Cursor shared with the serial LOW cursor | Keep limit 26 (different text); do not run the limit-26 query on LOW first |
 | First indexed run slow (seconds, ~570k gets) | Dynamic sampling, no statistics on the new index | Run b-stats |

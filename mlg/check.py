@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 
-from . import color, conn, datagen
+from . import color, conn, datagen, workload
 from .admin import info
 from .config import SIZE_SQL, Config, ecpu_check, is_free
 from .doctor import Report
@@ -61,6 +61,17 @@ def run(cfg: Config) -> int:
         print("\n  -> run 'Set up the demo schema' (mlg setup)")
         return _done(r)
     db = conn.mdb(cfg)
+
+    def latency() -> str | tuple[str, str]:
+        ms = workload.measure_latency(db)
+        if ms is None:
+            raise RuntimeError("could not be measured")
+        if ms > workload.CALIBRATED_LATENCY_MS:
+            return ("WARN", f"{ms:.0f} ms (median of 15) - the kit was measured at ~10 ms: the background stays below "
+                            "its target and the scenarios are weaker than in RUNBOOK.md. Use a database in a region "
+                            "close to this client")
+        return f"{ms:.0f} ms (median of 15)"
+    r.run("Client latency (MongoDB API)", latency, warn_only=True)
 
     def grants() -> str:
         if r.facts["grants"] < 2:

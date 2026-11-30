@@ -48,6 +48,7 @@ select,input{font:inherit;border:1px solid var(--line);background:var(--panel);c
 table{width:100%;border-collapse:collapse;font-size:12px}td,th{text-align:left;padding:3px 4px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:500}
 a.link{color:var(--accent);cursor:pointer;text-decoration:none}a.link:hover{text-decoration:underline}
 .job{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;padding:4px 0}
+.jobwarn{font-size:12px;color:var(--warn);margin:-2px 0 4px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .muted{color:var(--muted)}.big{font-size:22px;font-weight:650}
 .intro .hero{font-size:26px;font-weight:700;letter-spacing:-.3px;margin:4px 0 2px}
 .intro .sub{font-size:15px;color:var(--muted);margin-bottom:18px}
@@ -296,7 +297,10 @@ async function tick(id){if(!FOLLOW||id!==FOLLOW)return;try{const j=await api('/a
 
 async function poll(){try{STATE=await api('/api/state')}catch(e){$('conn').className='chip bad';$('conn').textContent='UI server unreachable';return}
   const db=STATE.db,slots=STATE.jobs.slots||{};
-  $('conn').className='chip '+(db.ok?'ok':'bad');$('conn').innerHTML=db.ok?`database <strong>connected</strong> · ${db.rtt_ms} ms`:`database: ${esc((db.error||'').slice(0,80))}`;
+  const near=(STATE.checks||{}).db_near,far=db.ok&&near&&!near[0];   // same check as the warning in step 0
+  $('conn').className='chip '+(db.ok?(far?'warn':'ok'):'bad');
+  $('conn').title=far?near[1]+' (median of the last pings).':'';
+  $('conn').innerHTML=db.ok?`database <strong>connected</strong> · ${db.rtt_ms} ms${far?' · far':''}`:`database: ${esc((db.error||'').slice(0,80))}`;
   $('aaschip').innerHTML=`AAS <strong>${db.ok?db.aas:'–'}</strong>`;
   const cpu=db.cpu_count,ec=cpu?cpu*2:null;
   if(db.free&&cpu){$('sizechip').className='chip warn';$('sizechip').title='Always Free database does not guarantee performance or resources (the kit uses its own workload profile: lower rates, at most ~30 workers for the 30-session limit)';
@@ -304,8 +308,10 @@ async function poll(){try{STATE=await api('/api/state')}catch(e){$('conn').class
   else{$('sizechip').className='chip '+(ec?([4,8].includes(ec)?'ok':'bad'):'');
   $('sizechip').innerHTML=ec?`<strong>${ec} ECPU</strong> · ${[4,8].includes(ec)?'supported':'needs 4, 8 or Always Free'}`:'ECPU –'}
   const bg=slots.background,sc=slots.scenario;
-  $('bgchip').innerHTML=bg&&bg.running?`background <strong>running</strong> ${esc(lastRate(bg))}`:'background stopped';
-  $('scchip').innerHTML=sc&&sc.running?`<strong>${esc(sc.title)}</strong> running`:'no scenario';
+  $('bgchip').innerHTML=bg&&bg.running?`background <strong>running</strong> ${esc(lastRate(bg))}${warnLabel(bg)}`:'background stopped';
+  $('scchip').innerHTML=sc&&sc.running?`<strong>${esc(sc.title)}</strong> running${warnLabel(sc)}`:'no scenario';
+  for(const [id,j] of [['bgchip',bg],['scchip',sc]]){const w=j&&j.running&&(j.warnings||[]).length;
+    $(id).classList.toggle('warn',!!w);$(id).title=w?j.warnings.join('\n'):''}
   // side panels stay empty until the connection is tested in this UI session; SQL Monitor, AWR and
   // Reports show only what happened since then (the server filters; a wrap-up reset starts them over)
   const working=STATE.status&&STATE.status['c-config']==='done';
@@ -318,7 +324,9 @@ async function poll(){try{STATE=await api('/api/state')}catch(e){$('conn').class
     renderMon(db.sql_monitor||[]);
     renderSnaps(db.snapshots||[])}
   const run_=Object.values(slots).filter(j=>j.running);
-  $('jobs').innerHTML=run_.length?run_.map(j=>`<div class="job"><a class="link" onclick="follow('${j.id}')">${esc(j.title)}</a><button class="small" onclick="stopSlot('${j.slot}')">Stop</button></div>`).join(''):'nothing running';
+  $('jobs').innerHTML=run_.length?run_.map(j=>{const w=(j.warnings||[]).slice(-1)[0];
+    return `<div class="job"><a class="link" onclick="follow('${j.id}')">${esc(j.title)}</a><button class="small" onclick="stopSlot('${j.slot}')">Stop</button></div>`+
+      (w?`<div class="jobwarn" title="${esc((j.warnings||[]).join('\n'))}">${esc(w.replace(/^WARN\s*/,''))}</div>`:'')}).join(''):'nothing running';
   $('reports').innerHTML=`<div class="muted" style="font-size:11px;margin-bottom:6px">saved in ${esc(STATE.reports_dir||'')}</div>`+(!working?'– starts after the connection test (step 0)':STATE.reports.length?STATE.reports.slice(0,12).map(r=>r.name.startsWith('sqlmon-')?
       `<div style="font-size:12px"><a class="link" href="/reports/${encodeURIComponent(r.name)}" download>${esc(r.name)}</a> <span class="muted" title="Oracle's interactive viewer only works from a local file (or oracle.com): download, then open the file">⤓ download, then open</span></div>`:
       `<div style="font-size:12px"><a class="link" href="/reports/${encodeURIComponent(r.name)}" target="_blank">${esc(r.name)}</a></div>`).join(''):'none since this session started');
@@ -349,7 +357,12 @@ function pickSnap(el){const box=$(el.id+'id');if(el.value){box.value=el.value;bo
 async function snapNow(){const l=$('snaplabel').value.trim();await run('snapshot',{label:l||'manual (UI)'},null,'AWR snapshot');$('snaplabel').value=''}
 async function awrRange(){const b=parseInt($('snapfromid').value,10),e=parseInt($('snaptoid').value,10);
   if(!(b>0)||!(e>0)||b===e){alert('Enter two different snapshot ids (snap_id).');return}await run('awr_last',{begin:Math.min(b,e),end:Math.max(b,e)},null,`AWR report ${Math.min(b,e)}-${Math.max(b,e)}`)}
-function lastRate(j){const l=[...(j.tail||[])].reverse().find(x=>x.includes('ops/s'));const m=l&&l.match(/([\d.]+) ops\/s/);return m?`· ${Math.round(+m[1])} ops/s`:''}
+// rate of the latest progress line ("  10:12:14 [background]   1133.1 ops/s  p50 ..."), not of start or WARN lines
+function lastRate(j){const l=[...(j.tail||[])].reverse().find(x=>/\]\s+[\d.]+ ops\/s\s+p50/.test(x));const m=l&&l.match(/\]\s+([\d.]+) ops\/s/);return m?`· ${Math.round(+m[1])} ops/s`:''}
+// short chip label for a job's newest WARN line (full text in the chip's tooltip)
+function warnLabel(j){const w=(j.warnings||[]).slice(-1)[0];if(!w)return'';
+  return /below 80%/.test(w)?' · <strong>below target</strong>':/client latency/.test(w)?' · <strong>far database</strong>':' · <strong>warning</strong>'}
+
 document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.key==='ArrowRight')go(CUR+1);if(e.key==='ArrowLeft')go(CUR-1)});
 load();
 </script>

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import shlex
 
-from .. import awr, config, demo, scenarios
+from .. import awr, config, demo, scenarios, workload
 
 D = demo.MONGOSH
 
@@ -89,7 +89,7 @@ def catalogue() -> list[dict]:
                   "any performance guarantees. Enter the connection details (stored in .env next to mlg.sh, never in the "
                   "repository), then test them. Passwords are write-only here: leave a password field empty to "
                   "keep the stored value.", "conntest", form="settings", verify=["ecpu_ok"],
-                  warn=["db_ready", "not_always_free"]),
+                  warn=["db_ready", "not_always_free", "db_near"]),
         ]},
         {"section": "1 · Prepare", "steps": [
             _step("p-setup", "Set up the demo schema",
@@ -112,7 +112,7 @@ def catalogue() -> list[dict]:
                   "seeded data without leftovers, clean bottom-up state, nothing running. If everything passes, "
                   "all Prepare steps are done and you can start - typically after restarting the UI. If not, the "
                   "output names the step above to run. (The capability tests live in the pre-flight check.)",
-                  "check"),
+                  "check", warn=["db_near"]),
         ]},
         {"section": "2 · Bottom-up: one statement", "steps": [
             _step("b-explain", "Look at the plan from mongosh",
@@ -255,6 +255,18 @@ def catalogue() -> list[dict]:
     ]
 
 
+def _near(db: dict) -> list:
+    """Client latency to the MongoDB API (median of the UI's last pings) vs. the latency the kit was measured at."""
+    ms = db.get("rtt_median_ms") if db.get("ok") else None
+    if ms is None:
+        return [True, "client latency: not measured yet", None]
+    if ms <= workload.CALIBRATED_LATENCY_MS:
+        return [True, f"client latency to the MongoDB API ~{ms:.0f} ms", None]
+    return [False, f"client latency to the MongoDB API ~{ms:.0f} ms - the kit was measured at ~10 ms: the background "
+                   "stays below its target and the scenarios are weaker than in the runbook. Use a database in a "
+                   "region close to this client", None]
+
+
 def evaluate(db: dict, jobs: dict) -> dict:
     """Named checks shown next to each step: {name: [ok, message, fix_action|None]}."""
     slots = jobs.get("slots", {})
@@ -286,6 +298,7 @@ def evaluate(db: dict, jobs: dict) -> dict:
                     "latest demo execution ran on MEDIUM (Always Free: PX may be downgraded to serial)" if db.get("free")
                     else "latest demo execution ran on MEDIUM with PX servers", None],
         "sku_indexed": ["orders_items_sku" in o.get("indexes", []), "index orders_items_sku present", "fix_B"],
+        "db_near": _near(db),
         "db_ready": [bool(db.get("ok")), "database reachable as demo user" if db.get("ok")
                      else f"not reachable: {db.get('error', '')[:120]}", "setup"],
         "seeded": [all((colls.get(n, {}).get("meta") or {}).get("status") == "complete"

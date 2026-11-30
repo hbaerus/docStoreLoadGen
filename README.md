@@ -22,12 +22,15 @@ see [What ADMIN is used for](#what-admin-is-used-for).
 
 ## Prerequisites
 
+> **Platforms:** developed and tested on macOS. Linux should work (Podman or Docker), but is less tested.
+> No other operating system is supported yet - Windows included.
+
 | Item | Requirement |
 |---|---|
 | Database | Autonomous AI Database (AJD or ATP), **26ai**, **4 or 8 ECPU** (8 recommended; the workload is sized from the CPU count and was measured on these two sizes), compute auto-scaling **off** - or an **Always Free** database, without performance guarantees (see [below](#always-free-databases)). `conntest`, `doctor` and the UI check it |
 | Network | Access control list configured (or private endpoint); **mTLS: not required** |
 | Internet (build) | `./mlg.sh build` downloads the base image, pymongo, python-oracledb and mongosh - see [THIRD_PARTY.md](THIRD_PARTY.md) |
-| Client | Podman (or Docker: `ENGINE=docker`) on amd64 or arm64. The load generator uses one CPU per ~2,000 ops/s: give the Podman machine at least 4 CPUs for 8 ECPU (`podman machine inspect`, `podman machine set --cpus 4`) |
+| Client | macOS (tested) or Linux (should work), amd64 or arm64, with Podman (or Docker: `ENGINE=docker`). The load generator uses one CPU per ~2,000 ops/s: for 8 ECPU it needs at least 4 CPUs - on macOS give the Podman machine 4 CPUs (`podman machine inspect`, `podman machine set --cpus 4`); on Linux containers use the host's CPUs (`nproc`) |
 
 ### Always Free databases
 
@@ -45,6 +48,22 @@ The kit detects Always Free and switches to its own profile, measured on a 2-CPU
 
 The expected values in [RUNBOOK.md](RUNBOOK.md) are from 4 and 8 ECPU and do not apply to Always Free.
 
+### Distance to the database
+
+Use a database in a region close to the client. The presets and scenarios were measured at ~10 ms client
+latency, and a paced workload worker does at most one operation per round trip: at 115 ms (California to
+Tokyo) the 4 ECPU background reaches ~400 instead of 2,000 ops/s, and the scenarios are weaker. More workers
+are no way out - hundreds of concurrent sessions run into the database's limits (`ORA-03113`, `ORA-12523`).
+
+`conntest`, `doctor`, `check`, `run`, `baseline`, `timeline` and `inject` measure the client latency and warn
+above 30 ms. During a run, a background that stays below 80% of its target for 30 s gets a `WARN` line with
+the likely cause: failed operations, a busy database, latency, or the client's CPU.
+
+In the UI, 'Database connection' and 'Check that the environment is ready' show the latency as a warning
+(`done ✓ · with warning`), the database chip in the header turns yellow (`far`), the background and scenario
+chips show `below target` or `far database` (details in the tooltip), and the Running panel shows the latest
+warning under the job.
+
 ### Inputs you need (go into `.env`, never into the repo)
 
 | Variable | Where to get it |
@@ -55,6 +74,10 @@ The expected values in [RUNBOOK.md](RUNBOOK.md) are from 4 and 8 ECPU and do not
 | `MLG_APP_USER`, `MLG_APP_PASSWORD` | Demo user that `setup` creates (default `MLG`). The password is optional: if empty, the kit generates a strong one and stores it in `.env` |
 
 ## Quick start
+
+> **Linux:** no Podman machine is involved. `mlg.sh` runs the container as your user, so `reports/` and `.env`
+> stay yours (rootless Podman, rootful or rootless Docker). On a server without a browser, reach the UI
+> through an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <user>@<host>`, then open http://127.0.0.1:8080 locally.
 
 > **macOS:** keep the kit outside `~/Documents`, `~/Desktop` and `~/Downloads`. macOS privacy protection
 > blocks Podman from reading those folders (`faccessat ... operation not permitted`).

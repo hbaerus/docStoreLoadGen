@@ -136,6 +136,11 @@ INTENSITY = {"low": 700, "normal": 1000, "high": 1250}   # ops/s per CPU
 FREE_INTENSITY = {"low": (550, 12), "normal": (800, 16), "high": (1000, 20)}   # (ops/s, workers)
 PROC_RATE = 2000      # ops/s one Python process drives comfortably (GIL-bound near ~3,000)
 WORKERS_PER_1000 = 24  # ~12 ms per op at the client -> ~80 ops/s per worker, with margin
+# A paced worker does at most one operation per round trip, so the presets only hold close to the database.
+# The kit does not add workers for distant databases (hundreds of sessions break the database's session
+# limits - measured: 400 workers at 115 ms -> ORA-03113 / ORA-12523); it measures the latency and warns.
+CALIBRATED_LATENCY_MS = 30   # presets and scenarios were measured at ~10-12 ms client latency
+SHORTFALL_MIN_RATE = 20  # ops/s: below that, 15 s windows are too coarse to judge a shortfall
 
 MIXES: dict[str, list[tuple[str, int, Op]]] = {
     "oltp": [
@@ -180,6 +185,22 @@ def procs_for(rate: float) -> int:
     return max(1, math.ceil(rate / PROC_RATE)) if rate > 0 else 1
 
 
+def measure_latency(db: Database, n: int = 15) -> float | None:
+    """Median client round trip in ms of a cheap indexed read through the MongoDB API (network + ORDS +
+    database), after 3 warm-up calls. None if it cannot be measured."""
+    try:
+        for _ in range(3):
+            db.orders.find_one({"_id": 1}, {"_id": 1})
+        xs = []
+        for _ in range(n):
+            t = time.perf_counter()
+            db.orders.find_one({"_id": 1}, {"_id": 1})
+            xs.append((time.perf_counter() - t) * 1000)
+        return statistics.median(xs)
+    except Exception:  # noqa: BLE001 - informational only
+        return None
+
+
 def background_params(intensity: str, workers: int | None, rate: float | None,
                       cpus: int = 2, free: bool = False) -> tuple[int, float]:
     """Preset x cpu_count -> (total workers, total rate); Always Free: its own fixed presets.
@@ -192,6 +213,58 @@ def background_params(intensity: str, workers: int | None, rate: float | None,
     r = rate if rate is not None else float(os.environ.get("MLG_RATE") or per_cpu * cpus)
     w = workers or int(os.environ.get("MLG_WORKERS") or max(16, math.ceil(r / 1000 * WORKERS_PER_1000)))
     return w, r
+
+
+def latency_note(latency_ms: float | None, workers: int = 0, rate: float = 0.0) -> str:
+    """Console lines: the measured client latency and, if it is far above the calibration, what that costs."""
+    if latency_ms is None:
+        return "client latency: not measured"
+    s = f"client latency to the MongoDB API: {latency_ms:.0f} ms (median of 15 round trips)"
+    if latency_ms <= CALIBRATED_LATENCY_MS:
+        return s
+    s += (f"\nWARN  the kit was measured at ~10 ms client latency; at {latency_ms:.0f} ms the workload and "
+          "scenarios are weaker than described in RUNBOOK.md")
+    reach = workers / (latency_ms / 1000)
+    if rate and reach < 0.9 * rate:
+        s += f" - {workers} workers reach at most ~{reach:,.0f}/s of the {rate:,.0f}/s target"
+    return s + ". Use a database in a region close to this client"
+
+
+class Shortfall:
+    """Warns once when a paced run stays below 80% of its target for 30 s, with the likely cause."""
+
+    def __init__(self, label: str, rate: float, workers: int) -> None:
+        self.label, self.rate, self.workers = label, rate, workers
+        self.low_s, self.best_p50, self.done = 0.0, None, rate < SHORTFALL_MIN_RATE
+        self.errors = 0                       # failed operations during the current shortfall
+
+    def window(self, ops_s: float, p50: float, secs: float, errors: int = 0) -> None:
+        if self.done:
+            return
+        if p50:
+            self.best_p50 = p50 if self.best_p50 is None else min(self.best_p50, p50)
+        if ops_s >= 0.8 * self.rate:
+            self.low_s, self.errors = 0.0, 0
+            return
+        self.low_s += secs
+        self.errors += errors
+        if self.low_s < 30:
+            return
+        self.done = True
+        reach = self.workers / (p50 / 1000) if p50 else 0.0
+        if self.errors:
+            why = f"{self.errors} failed operations in that time - the database refuses or drops requests (see last error)"
+        elif self.best_p50 and p50 > 2 * self.best_p50:
+            why = (f"the database answers slower than at the start (p50 {p50:.0f} ms, was {self.best_p50:.0f} ms) "
+                   "- a busy database (scenario D, other load)")
+        elif p50 and reach < 0.9 * self.rate:
+            why = (f"latency-bound: {self.workers} workers at p50 {p50:.0f} ms reach ~{reach:,.0f}/s - use a database "
+                   "in a region close to this client")
+        else:
+            why = ("client-side limit - check the client's CPUs (macOS: podman machine inspect; Linux: nproc) "
+                   "and errors above")
+        print(f"  WARN [{self.label}] {ops_s:.0f} ops/s, below 80% of the {self.rate:,.0f}/s target for "
+              f"{self.low_s:.0f} s: {why}", flush=True)
 
 
 # --- statistics ---------------------------------------------------------------------
@@ -326,6 +399,7 @@ def _run_local(db, mix, workers, duration_s, think_ms, rate, seed, seeded_docs, 
                 stop.wait(think_ms / 1000 * (0.5 + c.rng.random()))
 
     threads = [threading.Thread(target=worker, args=(w,), daemon=True) for w in range(workers)]
+    short = Shortfall(label, rate, workers)
     started = time.time()
     for t in threads:
         t.start()
@@ -346,6 +420,7 @@ def _run_local(db, mix, workers, duration_s, think_ms, rate, seed, seeded_docs, 
                   flush=True)
             if errs and stats.last_error:
                 print(f"    last error: {stats.last_error}", flush=True)
+            short.window(n / report_every, _pct(allms, 50), report_every, errs)
     except KeyboardInterrupt:
         print("  interrupted", flush=True)
     finally:
@@ -432,6 +507,7 @@ def _run_multi(mix, workers, duration_s, think_ms, rate, seed, seeded_docs, repo
     got: set[int] = set()                       # children that delivered their window since the last line
     last_line = time.time()
     ext_stop = stop_event or threading.Event()
+    short = Shortfall(label, rate, workers)
 
     def take(msg) -> None:
         nonlocal elapsed
@@ -486,6 +562,7 @@ def _run_multi(mix, workers, duration_s, think_ms, rate, seed, seeded_docs, repo
                       f"p50 {_pct(allms, 50):6.1f} ms  p95 {_pct(allms, 95):6.1f} ms  errors {errs}", flush=True)
                 if errs and last:
                     print(f"    last error: {last}", flush=True)
+                short.window(n / report_every, _pct(allms, 50), report_every, errs)
                 win[:] = [0, 0, [], None]
                 got.clear()
                 last_line = time.time()

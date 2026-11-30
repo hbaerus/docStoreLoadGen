@@ -10,7 +10,7 @@ import socket
 import ssl
 import time
 
-from . import color, conn
+from . import color, conn, workload
 from .config import Config, ecpu_check, is_free
 
 
@@ -49,8 +49,16 @@ def run(cfg: Config) -> int:
                                  "e.g. ABC-MYDB.adb.us-sanjose-1.oraclecloudapps.com"))
     if rc == 0:
         try:
-            conn.mdb(cfg).command("ping")
+            db = conn.mdb(cfg)
+            db.command("ping")
             print(f"PASS  demo user {cfg.app_user} logs in through the MongoDB API")
+            lat = workload.measure_latency(db)
+            if lat is not None and lat > workload.CALIBRATED_LATENCY_MS:
+                print(color.line("WARN", f"WARN  client latency to the MongoDB API {lat:.0f} ms - the kit was measured "
+                                         "at ~10 ms: the background stays below its target and the scenarios are weaker "
+                                         "than in RUNBOOK.md. Use a database in a region close to this client"))
+            elif lat is not None:
+                print(f"PASS  client latency to the MongoDB API {lat:.0f} ms")
         except Exception as e:  # noqa: BLE001
             print(color.line("WARN", f"WARN  demo user {cfg.app_user} cannot log in yet "
                                      f"({str(e).splitlines()[0][:120]}) - normal before 'Set up the demo schema'"))

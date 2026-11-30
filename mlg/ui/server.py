@@ -18,6 +18,7 @@ import collections
 import json
 import os
 import signal
+import statistics
 import subprocess
 import sys
 import threading
@@ -42,6 +43,7 @@ class Job:
         self.id = uuid.uuid4().hex[:8]
         self.slot, self.args, self.title, self.action = slot, args, title, action
         self.log: collections.deque[str] = collections.deque(maxlen=3000)
+        self.warnings: list[str] = []      # the job's WARN lines (latency, below target): chips and Running panel
         self.started = time.time()
         self.ended: float | None = None
         self.rc: int | None = None
@@ -53,6 +55,8 @@ class Job:
         assert self.proc.stdout
         for line in self.proc.stdout:
             self.log.append(line.rstrip("\n"))
+            if line.lstrip().startswith("WARN"):
+                self.warnings = (self.warnings + [line.strip()])[-3:]
         self.rc = self.proc.wait()
         self.ended = time.time()
 
@@ -68,7 +72,7 @@ class Job:
         d = {"id": self.id, "slot": self.slot, "title": self.title, "args": self.args, "action": self.action,
              "running": self.running, "rc": self.rc, "started": self.started, "ended": self.ended,
              "now": time.time(),
-             "tail": list(self.log)[-12:]}
+             "tail": list(self.log)[-12:], "warnings": self.warnings}
         if full:
             d["log"] = list(self.log)
         return d
@@ -143,12 +147,14 @@ class State:
         self.data: dict = {"ok": False, "error": "starting", "at": 0}
         self.lock = threading.Lock()
         self._adm = None
+        self.rtts: collections.deque[float] = collections.deque(maxlen=5)   # MongoDB API pings, newest last
         threading.Thread(target=self._loop, daemon=True).start()
 
     def reconfigure(self) -> None:
         """New settings: drop both connections; the next poll reconnects with them."""
         with self.lock:
             self.cfg = config.load(strict=False)
+            self.rtts.clear()                       # another database: its latency starts over
             conn._mongo_client = None
             try:
                 if self._adm is not None:
@@ -170,6 +176,9 @@ class State:
                 continue
             try:
                 d = self._collect()
+                self.rtts.append(d["rtt_ms"])
+                if len(self.rtts) >= 3:             # median of the last pings: one slow poll is no "far" database
+                    d["rtt_median_ms"] = round(statistics.median(self.rtts), 1)
             except Exception as e:  # noqa: BLE001 - shown in the UI
                 conn._mongo_client = None  # force reconnect next round
                 try:

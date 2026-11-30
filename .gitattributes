@@ -1,0 +1,10 @@
+# LF everywhere: a CRLF mlg.sh fails in bash ("set: pipefail: invalid option name"), e.g. when a
+# Windows checkout is used from WSL.
+* text=auto eol=lf
+*.sh text eol=lf
+*.command text eol=lf
+Containerfile text eol=lf
+
+# Development-only files: not part of the public snapshot (git archive leaves them out, tools/sync-public.sh).
+HANDOFF.md export-ignore
+tools/sync-public.sh export-ignore

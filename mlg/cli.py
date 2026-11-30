@@ -115,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         w, r = workload.background_params(a.intensity, a.workers, a.rate, cpus, free)
         print(f"intensity {a.intensity} on {'Always Free, ' if free else ''}cpu_count {cpus}: "
               f"target {r:,.0f} ops/s, {w} workers")
+        print(workload.latency_note(workload.measure_latency(db), w, r))
         summary = workload.run(db, a.mix, w, workload.parse_duration(a.duration),
                                a.think_ms, r, _seed_value(), _docs("orders", None), label="background")
         return 0 if all(o["errors"] == 0 for o in summary["ops"].values()) else 1
@@ -127,6 +128,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         db = conn.mdb(cfg)
         cpus, free = workload.require_supported_size(db)
+        print(workload.latency_note(workload.measure_latency(db),
+                                    *workload.background_params(os.environ.get("MLG_INTENSITY", "normal"),
+                                                                None, None, cpus, free)))
         return scenarios.healthy_baseline(db, workload.parse_duration(a.duration), _seed_value(), _docs("orders", None),
                                           *workload.background_params(os.environ.get("MLG_INTENSITY", "normal"),
                                                                       None, None, cpus, free))
@@ -140,6 +144,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         db, seed, docs = conn.mdb(cfg), _seed_value(), _docs("orders", None)
         cpus, free = workload.require_supported_size(db)
+        lat = workload.measure_latency(db)
+        print(workload.latency_note(lat, *workload.background_params(os.environ.get("MLG_INTENSITY", "normal"),
+                                                                     None, None, cpus, free))
+              if a.cmd == "timeline" else workload.latency_note(lat))
         from .cleanup import kill_orphans
         if a.cmd == "timeline" and a.scenario == "all":
             keys = ["A", "B", "C", "D"]
