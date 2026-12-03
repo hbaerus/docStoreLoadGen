@@ -79,21 +79,36 @@ def setup(cfg: Config, diag: bool = True, auto_index_off: bool = True) -> int:
         if "26" not in i["banner"]:
             res.append(("WARN", "database banner does not mention 26ai; kit assumes 26ai"))
 
+        cur.execute("select count(*) from dba_users where username = :u", u=user)
+        existed = cur.fetchone()[0] > 0
         _exec(cur, f'create user if not exists {user} identified by "{pw}"',
-              f"user {user} exists", res)
-        # keep password and quota in sync on re-runs
+              f"user {user} already exists - its password is not known, so it is set again" if existed
+              else f"user {user} created", res)
+        # An existing user's password may be anything: always set the one from .env, then prove it by logging in
+        reuse_refused = False
         try:
             cur.execute(f'alter user {user} identified by "{pw}"')
-            res.append(("OK", "password set"))
+            res.append(("OK", "password set to the demo user password from .env"))
         except oracledb.DatabaseError as e:
-            if "ORA-28007" in str(e):   # same password as before: nothing to change
-                res.append(("OK", "password unchanged"))
+            if "ORA-28007" in str(e):   # in the password history - not necessarily the current password
+                reuse_refused = True
+                res.append(("INFO", "password: the database refuses to set this password again (ORA-28007, "
+                                    "password history) - the login check below shows whether it is the current one"))
             else:
                 res.append(("FAIL", f"password: {str(e).splitlines()[0]}"))
         _exec(cur, f"alter user {user} account unlock", "account unlocked", res)
         _exec(cur, f"alter user {user} quota unlimited on data", "quota on DATA", res)
         for g in API_GRANTS:
             _exec(cur, f"grant {g} to {user}", f"grant {g}", res)
+        try:                            # needs CREATE SESSION (granted just above)
+            oracledb.connect(user=user, password=pw, dsn=cfg.oracle_dsn).close()
+            res.append(("OK", f"{user} logs in with the demo user password from .env"))
+        except oracledb.DatabaseError as e:
+            hint = (" The database refuses to reuse that password (password history): enter a different "
+                    "demo user password in step 0 (or clear it to have one generated) and run setup again."
+                    if reuse_refused else "")
+            res.append(("FAIL", f"{user} cannot log in with the demo user password from .env: "
+                                f"{str(e).splitlines()[0].rstrip('.')}.{hint}"))
         for g in OPTIONAL_GRANTS:
             _exec(cur, f"grant {g} to {user}", f"grant {g}", res, optional=True)
         if diag:

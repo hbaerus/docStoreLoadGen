@@ -146,6 +146,13 @@ function showStepOutput(){const st=FLAT[CUR];const hist=(STATE&&STATE.jobs&&STAT
 
 function warnChecks(st){const c=(STATE&&STATE.checks)||{},ws=stepShown(st)==='warn'?stepWarns(st):[];
   return ws.length?`<div class="lbl"><span>Warning</span></div><div class="checks">${ws.map(n=>`<div class="check warn"><span class="i">!</span>${esc(c[n][1])}${c[n][2]?` <button class="small" onclick="run('${c[n][2]}',{})" ${canRun(c[n][2])?'':`disabled title="${LOCKED}"`}>Fix</button>`:''}</div>`).join('')}</div>`:''}
+// The poll re-renders the step every few seconds. Rebuilding the intensity <select> while its list is open closed
+// the list and dropped the choice (switching high -> normal did not stick); rebuilding the duration field stole
+// its focus. HOLD: until this time, render() leaves both controls alone (see there).
+let HOLD=0;
+const onCtl=e=>e.target&&e.target.closest&&e.target.closest('#intensity,#dur');
+for(const ev of ['pointerdown','mousedown','focusin','keydown','input'])document.addEventListener(ev,e=>{if(onCtl(e))HOLD=Date.now()+15000},true);
+for(const ev of ['change','focusout'])document.addEventListener(ev,e=>{if(onCtl(e))HOLD=0},true);
 function render(){renderNav();const st=FLAT[CUR];if(!st)return;const c=STATE?STATE.checks:{};
   document.querySelector('.console').style.display=st.form==='intro'?'none':'';
   if(st.form==='intro'){if(!$('intro')){$('step').innerHTML=INTRO;initIntro()}return}
@@ -159,11 +166,16 @@ function render(){renderNav();const st=FLAT[CUR];if(!st)return;const c=STATE?STA
   const pi=$('intensity');const keepInt=pi&&pi.dataset.step===st.id?pi.value:null;const focused=prev&&document.activeElement===prev;
   let checks='';for(const n of st.checks){const v=c[n];if(!v){checks+=`<div class="check"><span class="i">…</span>${esc(n)}</div>`;continue}
     checks+=`<div class="check ${v[0]?'ok':'bad'}"><span class="i">${v[0]?'✓':'✗'}</span>${esc(v[1])}${!v[0]&&v[2]?` <button class="small" onclick="run('${v[2]}',{})" ${canRun(v[2])?'':`disabled title="${LOCKED}"`}>Fix</button>`:''}${!v[0]&&!v[2]&&n.endsWith('_stopped')?` <button class="small" onclick="stopSlot('${n.startsWith('bg')?'background':'scenario'}')">Stop it</button>`:''}</div>`}
+  const ver=(st.verify||[]).map(n=>{const v=c[n];return v?`<div class="check ${v[0]?'ok':''}"><span class="i">${v[0]?'✓':'○'}</span>${esc(v[1])}</div>`:''}).join('');
+  // while the user handles the duration or intensity control (HOLD), rebuild only what is around it
+  if(Date.now()<HOLD&&['dur','intensity'].some(id=>$(id)&&$(id).dataset.step===st.id)){
+    const p=document.querySelector('#step h2 .pill');if(p){const ss=stepShown(st);p.className='pill '+ss;p.textContent=PILL[ss]}
+    if($('pre'))$('pre').innerHTML=checks;if($('ver'))$('ver').innerHTML=ver;if($('warnbox'))$('warnbox').innerHTML=warnChecks(st);return}
   const hasDur=st.params&&st.params.duration!==undefined;
   $('step').innerHTML=`<div class="muted" style="font-size:12px">${esc(st.section)} · step ${CUR+1} of ${FLAT.length}</div>
    <h2>${esc(st.title)}<span class="pill ${stepShown(st)}">${PILL[stepShown(st)]}</span></h2><div class="say">${esc(st.say)}</div>
-   ${st.checks.length?`<div class="lbl"><span>Preconditions</span></div><div class="checks">${checks}</div>`:''}
-   ${st.verify&&st.verify.length?`<div class="lbl"><span>Done when (checked against the database)</span></div><div class="checks">${st.verify.map(n=>{const v=c[n];return v?`<div class="check ${v[0]?'ok':''}"><span class="i">${v[0]?'✓':'○'}</span>${esc(v[1])}</div>`:''}).join('')}</div>`:''}
+   ${st.checks.length?`<div class="lbl"><span>Preconditions</span></div><div class="checks" id="pre">${checks}</div>`:''}
+   ${st.verify&&st.verify.length?`<div class="lbl"><span>Done when (checked against the database)</span></div><div class="checks" id="ver">${ver}</div>`:''}
    <div id="warnbox">${warnChecks(st)}</div>
    ${st.form==='settings'?`<div id="cfgbox"></div>`:''}
    ${st.mongosh?`<div class="lbl"><span>Type in mongosh</span><button class="small" onclick="copy(${CUR})">Copy</button></div><pre>${esc(st.mongosh)}</pre>`:''}

@@ -110,7 +110,9 @@ cp .env.example .env        # fill in host, TLS connect string, passwords
 Reports (AWR, SQL Monitor, run summaries) are written to `reports/` next to `mlg.sh`
 (mounted into the container as `/kit/reports`; not tracked by git).
 
-`setup` and `teardown` can be run any number of times. `setup` re-syncs the password and grants.
+`setup` and `teardown` can be run any number of times. `setup` always sets the demo user's password to the one
+in `.env` - an existing user's password is not assumed to be known - re-applies the grants, and proves the
+password by logging in as the demo user.
 
 ### What `setup` changes
 

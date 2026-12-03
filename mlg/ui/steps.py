@@ -93,8 +93,10 @@ def catalogue() -> list[dict]:
         ]},
         {"section": "1 · Prepare", "steps": [
             _step("p-setup", "Set up the demo schema",
-                  "Creates or syncs the demo user, grants and ORDS enablement as ADMIN. Safe to run any time. "
-                  "Comes before the pre-flight check, which logs in as the demo user.",
+                  "Creates the demo user, or - if it already exists - sets its password to the one from step 0: the "
+                  "user existing does not mean its password is known. Then grants and ORDS enablement as ADMIN, and "
+                  "a login as the demo user to prove the password. Safe to run any time. Comes before the "
+                  "pre-flight check, which logs in as the demo user.",
                   "setup", verify=["db_ready"]),
             _step("p-doctor", "Pre-flight check",
                   "Verifies connectivity, latency and every database capability the demo relies on. "

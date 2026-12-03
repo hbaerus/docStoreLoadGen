@@ -141,6 +141,48 @@ WORKERS_PER_1000 = 24  # ~12 ms per op at the client -> ~80 ops/s per worker, wi
 # limits - measured: 400 workers at 115 ms -> ORA-03113 / ORA-12523); it measures the latency and warns.
 CALIBRATED_LATENCY_MS = 30   # presets and scenarios were measured at ~10-12 ms client latency
 SHORTFALL_MIN_RATE = 20  # ops/s: below that, 15 s windows are too coarse to judge a shortfall
+# While scenario streams run, they refresh this file in reports/ every SCENARIO_BEAT_S. The background's
+# below-target warning stays quiet while it is fresh: a scenario that slows the database is the point of the
+# demo, not a problem. reports/ is shared by the UI's jobs and by separate ./mlg.sh runs (bind mount); a
+# file left behind by a killed scenario goes stale after SCENARIO_FRESH_S.
+SCENARIO_MARKER = os.path.join("reports", ".scenario-active")
+SCENARIO_BEAT_S, SCENARIO_FRESH_S = 15, 45
+
+
+def scenario_active() -> bool:
+    try:
+        return time.time() - os.path.getmtime(SCENARIO_MARKER) < SCENARIO_FRESH_S
+    except OSError:
+        return False
+
+
+class ScenarioBeat:
+    """Context manager for the duration of scenario streams: keeps SCENARIO_MARKER fresh, removes it at the end."""
+
+    def __enter__(self) -> "ScenarioBeat":
+        self._stop = threading.Event()
+        self._touch()
+        threading.Thread(target=self._beat, daemon=True).start()
+        return self
+
+    def _touch(self) -> None:
+        try:
+            os.makedirs(os.path.dirname(SCENARIO_MARKER), exist_ok=True)
+            with open(SCENARIO_MARKER, "w") as f:
+                f.write(f"{os.getpid()}\n")
+        except OSError:
+            pass                                  # best effort: worst case the background warns
+
+    def _beat(self) -> None:
+        while not self._stop.wait(SCENARIO_BEAT_S):
+            self._touch()
+
+    def __exit__(self, *exc) -> None:
+        self._stop.set()
+        try:
+            os.remove(SCENARIO_MARKER)
+        except OSError:
+            pass
 
 MIXES: dict[str, list[tuple[str, int, Op]]] = {
     "oltp": [
@@ -233,13 +275,16 @@ def latency_note(latency_ms: float | None, workers: int = 0, rate: float = 0.0) 
 class Shortfall:
     """Warns once when a paced run stays below 80% of its target for 30 s, with the likely cause."""
 
-    def __init__(self, label: str, rate: float, workers: int) -> None:
+    def __init__(self, label: str, rate: float, workers: int, enabled: bool = True) -> None:
         self.label, self.rate, self.workers = label, rate, workers
-        self.low_s, self.best_p50, self.done = 0.0, None, rate < SHORTFALL_MIN_RATE
+        self.low_s, self.best_p50, self.done = 0.0, None, not enabled or rate < SHORTFALL_MIN_RATE
         self.errors = 0                       # failed operations during the current shortfall
 
     def window(self, ops_s: float, p50: float, secs: float, errors: int = 0) -> None:
         if self.done:
+            return
+        if scenario_active():                    # scenario running: its effect on the background is intended
+            self.low_s, self.errors = 0.0, 0
             return
         if p50:
             self.best_p50 = p50 if self.best_p50 is None else min(self.best_p50, p50)
@@ -329,9 +374,11 @@ def run(db: Database | None, mix: str | list, workers: int, duration_s: float, t
         rate: float, seed: int, seeded_docs: int, report_every: float | None = None,
         label: str = "run", reports_dir: str = "reports",
         stop_event=None, write_summary: bool = True, procs: int | None = None,
-        marker: str | None = None) -> dict:
+        marker: str | None = None, warn_shortfall: bool = True) -> dict:
     """Run a weighted mix. `mix` is a MIXES key or a list of (name, weight, op).
     `stop_event` (optional) ends the run early from another thread.
+    `warn_shortfall=False` drops the below-target warning (scenario streams: they ramp up for longer
+    than the warning's 30 s, and their rate is not the point - the background's is).
     `procs` > 1 spreads workers and rate over that many processes (one Python process
     is GIL-bound at ~3,000 ops/s); default: enough processes for `rate`."""
     report_every = report_every or REPORT_EVERY
@@ -345,16 +392,16 @@ def run(db: Database | None, mix: str | list, workers: int, duration_s: float, t
           flush=True)
     if procs == 1:
         totals, elapsed = _run_local(db, mix, workers, duration_s, think_ms, rate, seed, seeded_docs,
-                                     report_every, label, stop_event, marker=marker)
+                                     report_every, label, stop_event, marker=marker, warn_shortfall=warn_shortfall)
     else:
         totals, elapsed = _run_multi(mix, workers, duration_s, think_ms, rate, seed, seeded_docs,
-                                     report_every, label, stop_event, procs, marker)
+                                     report_every, label, stop_event, procs, marker, warn_shortfall)
     return _summarize(totals, names, elapsed, started, label, mixname, workers, think_ms, rate, seed,
                       reports_dir, write_summary)
 
 
 def _run_local(db, mix, workers, duration_s, think_ms, rate, seed, seeded_docs, report_every, label,
-               stop_event, report_q=None, child=0, marker=None):
+               stop_event, report_q=None, child=0, marker=None, warn_shortfall=True):
     """Threads in this process. Prints a line per window, or (child process) sends it to report_q."""
     ops = MIXES[mix] if isinstance(mix, str) else mix
     names = [n for n, _, _ in ops]
@@ -399,7 +446,7 @@ def _run_local(db, mix, workers, duration_s, think_ms, rate, seed, seeded_docs, 
                 stop.wait(think_ms / 1000 * (0.5 + c.rng.random()))
 
     threads = [threading.Thread(target=worker, args=(w,), daemon=True) for w in range(workers)]
-    short = Shortfall(label, rate, workers)
+    short = Shortfall(label, rate, workers, warn_shortfall)
     started = time.time()
     for t in threads:
         t.start()
@@ -474,7 +521,7 @@ def _child(i, mix, workers, duration_s, think_ms, rate, seed, seeded_docs, repor
 
 
 def _run_multi(mix, workers, duration_s, think_ms, rate, seed, seeded_docs, report_every, label,
-               stop_event, procs, marker=None):
+               stop_event, procs, marker=None, warn_shortfall=True):
     """Workers spread over `procs` spawned processes. The parent prints one combined line per window
     (its own clock) and supervises the children: a child that dies without its summary - e.g. a native
     crash - is restarted for the remaining time instead of freezing the output and halving the load."""
@@ -507,7 +554,7 @@ def _run_multi(mix, workers, duration_s, think_ms, rate, seed, seeded_docs, repo
     got: set[int] = set()                       # children that delivered their window since the last line
     last_line = time.time()
     ext_stop = stop_event or threading.Event()
-    short = Shortfall(label, rate, workers)
+    short = Shortfall(label, rate, workers, warn_shortfall)
 
     def take(msg) -> None:
         nonlocal elapsed

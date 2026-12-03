@@ -104,6 +104,11 @@ reports the demo user as not yet usable - that is normal.
 `./mlg.sh setup`
 
 Idempotent. It runs before the pre-flight check, because the check logs in as the demo user.
+If the demo user already exists, setup does not assume its password is known: it always sets it to the one
+from step 0, then logs in as the demo user to prove it (`[OK] MLG logs in with the demo user password from
+.env`). If the database refuses the password because it is in the user's password history (ORA-28007) and
+the login fails, enter a different demo user password in step 0, or clear it to have one generated, and run
+setup again.
 
 ### p-doctor - Pre-flight check
 `./mlg.sh doctor`

@@ -212,22 +212,23 @@ def run_streams(db: Database, streams: list[Stream], duration_s: float, seed: in
             results.append(workload.run(db, st.ops, st.workers, duration_s, st.think_ms, st.rate,
                                         seed, seeded_docs, report_every=workload.REPORT_EVERY, label=st.label,
                                         stop_event=stop, write_summary=False, procs=st.procs(),
-                                        marker=st.marker))
+                                        marker=st.marker, warn_shortfall=False))
         finally:
             done[i].set()
-    for i, st in enumerate(streams):
-        threading.Thread(target=go, args=(i, st), daemon=True).start()
-    # Wait on events, not Thread.join(): a join interrupted by Ctrl-C/SIGINT can leave the thread
-    # looking finished (CPython), and we would disconnect while transactions are still in flight.
-    try:
-        while not all(e.wait(0.5) for e in done):
-            pass
-    except KeyboardInterrupt:
-        stop.set()                          # the streams ramp down (workload._ramp_down)
-        print("  stopping: ramping down ...", flush=True)
-        deadline = time.time() + workload.RAMP_DOWN_S + 10
-        for e in done:
-            e.wait(max(0.1, deadline - time.time()))
+    with workload.ScenarioBeat():            # quiets the background's below-target warning meanwhile
+        for i, st in enumerate(streams):
+            threading.Thread(target=go, args=(i, st), daemon=True).start()
+        # Wait on events, not Thread.join(): a join interrupted by Ctrl-C/SIGINT can leave the thread
+        # looking finished (CPython), and we would disconnect while transactions are still in flight.
+        try:
+            while not all(e.wait(0.5) for e in done):
+                pass
+        except KeyboardInterrupt:
+            stop.set()                          # the streams ramp down (workload._ramp_down)
+            print("  stopping: ramping down ...", flush=True)
+            deadline = time.time() + workload.RAMP_DOWN_S + 10
+            for e in done:
+                e.wait(max(0.1, deadline - time.time()))
     return results
 
 
