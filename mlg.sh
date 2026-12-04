@@ -125,8 +125,13 @@ ensure_engine
 
 if [ "${1:-}" = "build" ]; then
   # diagnosis only, see mlg/diag.py: MLG_PYMONGO=<version> and MLG_DIAG=1
-  exec "$ENGINE" build ${MLG_PYMONGO:+--build-arg PYMONGO_VERSION=$MLG_PYMONGO} \
-       ${MLG_DIAG:+--build-arg MLG_DIAG=$MLG_DIAG} -t "$IMG" -f Containerfile .
+  # every build carries this label, so a rebuild can remove only this kit's own untagged leftovers
+  BUILD_LABEL=demo.project=docstoreloadgen
+  "$ENGINE" build ${MLG_PYMONGO:+--build-arg PYMONGO_VERSION=$MLG_PYMONGO} \
+       ${MLG_DIAG:+--build-arg MLG_DIAG=$MLG_DIAG} --label "$BUILD_LABEL" -t "$IMG" -f Containerfile .
+  # a rebuild moves the tag to the new image; drop the previous, now untagged, builds
+  "$ENGINE" image prune -f --filter "label=$BUILD_LABEL" >/dev/null 2>&1 || true
+  exit 0
 fi
 # "<command> --help": argparse inside the image prints the options - no .env needed for that
 for a in "$@"; do
