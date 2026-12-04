@@ -11,7 +11,7 @@ access to Docker Hub, the Debian mirrors, PyPI and downloads.mongodb.com.
 | `tzdata` | Debian package | Debian mirrors | Public domain |
 | `curl` (build only, removed after the mongosh download) | Debian package | Debian mirrors | curl license (MIT-style) |
 | mongosh | 2.12.0 | downloads.mongodb.com | Apache-2.0; bundles Node.js (MIT) and npm packages, see the notices file in the mongosh archive |
-| pymongo | 4.18.2 | PyPI | Apache-2.0 |
+| pymongo | 4.18.3 | PyPI | Apache-2.0 |
 | python-oracledb (thin mode, no Instant Client) | 26.0.1 | PyPI | Apache-2.0 or UPL-1.0 |
 
 All licenses are permissive or weak-copyleft open-source licenses and compatible with publishing the kit
